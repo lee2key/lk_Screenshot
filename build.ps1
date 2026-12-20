@@ -1,5 +1,5 @@
 ﻿param(
-    [string]$OutputDirectory = "$PSScriptRoot\dist\v0.20",
+    [string]$OutputDirectory = "$PSScriptRoot\dist\v0.21",
     [switch]$Installer,
     [string]$InnoCompiler
 )
@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Stop'
 $framework = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $appIconPath = "$PSScriptRoot\assets\app.ico"
-if (!(Test-Path -LiteralPath $appIconPath) -or (Get-Item "$PSScriptRoot\build-icon.ps1").LastWriteTimeUtc -gt (Get-Item -LiteralPath $appIconPath).LastWriteTimeUtc) { & "$PSScriptRoot\build-icon.ps1" }
+if (!(Test-Path -LiteralPath $appIconPath) -or (Get-Item "$PSScriptRoot\build-icon.ps1","$PSScriptRoot\assets\logo.svg" | Where-Object { $_.LastWriteTimeUtc -gt (Get-Item -LiteralPath $appIconPath).LastWriteTimeUtc })) { & "$PSScriptRoot\build-icon.ps1" }
 $iconResources = Get-ChildItem "$PSScriptRoot\assets\icons\*.svg" | ForEach-Object { "/resource:$($_.FullName),Icons.$($_.Name)" }
 $fontResources = Join-Path $OutputDirectory 'lk_Screenshot.g.resources'
 $resourceWriter = New-Object System.Resources.ResourceWriter($fontResources)

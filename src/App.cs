@@ -59,7 +59,7 @@ namespace LkScreenshot {
   internal const string LegacyId="lkScreenshot";
   const string PreviousName="lk Screenshot";
   public const string Name="lk_Screenshot";
-  Forms.NotifyIcon tray; Drawing.Icon trayIcon; TrayMenu trayMenu; HwndSource source; Preferences prefs; Window active; bool busy; Mutex mutex; bool testHotkeys;
+  Forms.NotifyIcon tray; Drawing.Icon trayIcon; HwndSource source; Preferences prefs; Window active; bool busy; Mutex mutex; bool testHotkeys;
   static BitmapSource windowIcon;
   public static BitmapSource WindowIcon {get {if(windowIcon==null){using(var stream=typeof(App).Assembly.GetManifestResourceStream("AppIcon.ico")){var decoder=new IconBitmapDecoder(stream,BitmapCreateOptions.PreservePixelFormat,BitmapCacheOption.OnLoad);windowIcon=decoder.Frames[decoder.Frames.Count-1];windowIcon.Freeze();}}return windowIcon;}}
   static Drawing.Icon LoadTrayIcon() {using(var stream=typeof(App).Assembly.GetManifestResourceStream("AppIcon.ico"))using(var icon=new Drawing.Icon(stream,Forms.SystemInformation.SmallIconSize))return (Drawing.Icon)icon.Clone();}
@@ -96,9 +96,10 @@ namespace LkScreenshot {
    prefs=Preferences.Load();
    source=new HwndSource(new HwndSourceParameters("lk_Screenshot hotkeys") {Width=0,Height=0,WindowStyle=0}); source.AddHook(Hook);
    trayIcon=LoadTrayIcon();tray=new Forms.NotifyIcon {Text=Name,Icon=trayIcon,Visible=true};
-   trayMenu=new TrayMenu();
-   trayMenu.Items.Add("Settings",null,delegate { Settings(); });
-   trayMenu.Items.Add("Exit",null,delegate { Shutdown(); }); tray.ContextMenuStrip=trayMenu; tray.DoubleClick+=delegate { Settings(); };
+   tray.MouseUp+=delegate(object sender,Forms.MouseEventArgs e) {
+    if(e.Button==Forms.MouseButtons.Right)TrayMenu.Show(source.Handle,Settings,Shutdown);
+   };
+   tray.DoubleClick+=delegate {Settings();};
    RestoreHotkeys();
    if(!Preferences.Exists) Settings();
   }
@@ -122,7 +123,7 @@ namespace LkScreenshot {
   }
   IntPtr Hook(IntPtr h,int msg,IntPtr w,IntPtr l,ref bool handled) { if(msg==0x312) {int id=w.ToInt32();if(id==3){handled=true;OpenFolder();}else if(id==1||id==2){handled=true;Capture(id==2);}} return IntPtr.Zero; }
   void OpenFolder() {try {var folder=System.IO.Path.GetFullPath(Environment.ExpandEnvironmentVariables(prefs.Folder));Directory.CreateDirectory(folder);System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {FileName=folder,UseShellExecute=true});}catch(Exception e){MessageBox.Show("Could not open the screenshots folder.\n"+e.Message,Name);}}
-  void Cleanup() { if(tray!=null) {tray.Visible=false;tray.Dispose();}if(trayMenu!=null)trayMenu.Dispose();if(trayIcon!=null)trayIcon.Dispose(); if(source!=null) {Native.UnregisterHotKey(source.Handle,1);Native.UnregisterHotKey(source.Handle,2);Native.UnregisterHotKey(source.Handle,3);source.Dispose();} }
+  void Cleanup() { if(tray!=null) {tray.Visible=false;tray.Dispose();}if(trayIcon!=null)trayIcon.Dispose(); if(source!=null) {Native.UnregisterHotKey(source.Handle,1);Native.UnregisterHotKey(source.Handle,2);Native.UnregisterHotKey(source.Handle,3);source.Dispose();} }
   public static BitmapSource Grab() {
    var r=Forms.Screen.PrimaryScreen.Bounds;
    using(var b=new Drawing.Bitmap(r.Width,r.Height,Drawing.Imaging.PixelFormat.Format32bppRgb)) {
@@ -681,9 +682,6 @@ namespace LkScreenshot {
    var typeface=new Typeface(Theme.InterfaceFont,FontStyles.Normal,FontWeights.Normal,FontStretches.Normal);
    if(!typeface.TryGetGlyphTypeface(out glyph) || !glyph.FontUri.ToString().Contains("robotoflex.ttf"))
     throw new Exception("Bundled Roboto Flex font was not selected");
-   using(var trayMenu=new TrayMenu()) {
-    if(trayMenu.Font.FontFamily.Name!="Roboto Flex")throw new Exception("Bundled tray font was not selected");
-   }
    var serializer=new DataContractJsonSerializer(typeof(Preferences));
    using(var old=new MemoryStream(System.Text.Encoding.UTF8.GetBytes("{\"Editor\":false}"))) {
     var preferences=(Preferences)serializer.ReadObject(old);

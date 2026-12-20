@@ -1,40 +1,30 @@
 ﻿$ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Drawing
-$sizes = @(16, 20, 24, 32, 40, 48, 64, 128, 256)
-$images = @()
-foreach ($size in $sizes) {
-    # Draw vector geometry at 4x resolution, then downsample for clean tray sizes.
-    $large = [System.Drawing.Bitmap]::new($size * 4, $size * 4)
-    $g = [System.Drawing.Graphics]::FromImage($large)
-    $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
-    $g.ScaleTransform($size / 16.0, $size / 16.0)
-    $background = [System.Drawing.SolidBrush]::new([System.Drawing.ColorTranslator]::FromHtml('#2E2E2E'))
-    $accent = [System.Drawing.SolidBrush]::new([System.Drawing.ColorTranslator]::FromHtml('#4772B3'))
-    $line = [System.Drawing.Pen]::new([System.Drawing.ColorTranslator]::FromHtml('#E0E0E0'), 4.5)
-    $line.StartCap = $line.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
-    $line.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
-    $tile = [System.Drawing.Drawing2D.GraphicsPath]::new()
-    $tile.AddArc(0,0,14,14,180,90); $tile.AddArc(50,0,14,14,270,90)
-    $tile.AddArc(50,50,14,14,0,90); $tile.AddArc(0,50,14,14,90,90)
-    $tile.CloseFigure()
-    $g.FillPath($background,$tile)
-    foreach ($points in @(@(24,12,12,12,12,24), @(40,12,52,12,52,24), @(12,40,12,52,24,52), @(52,40,52,52,40,52))) {
-        $g.DrawLine($line, $points[0], $points[1], $points[2], $points[3])
-        $g.DrawLine($line, $points[2], $points[3], $points[4], $points[5])
+Add-Type -AssemblyName PresentationCore, WindowsBase
+[xml]$svg = Get-Content -Raw -LiteralPath "$PSScriptRoot\assets\logo.svg"
+$viewBox = $svg.DocumentElement.GetAttribute('viewBox').Split(' ') | ForEach-Object { [double]::Parse($_, [Globalization.CultureInfo]::InvariantCulture) }
+$visual = [Windows.Media.DrawingVisual]::new()
+$drawing = $visual.RenderOpen()
+try {
+    foreach ($shape in $svg.DocumentElement.ChildNodes) {
+        if ($shape.LocalName -notin 'rect', 'path') { continue }
+        $brush = [Windows.Media.BrushConverter]::new().ConvertFromInvariantString($shape.GetAttribute('fill'))
+        if ($shape.LocalName -eq 'rect') {
+            $box = [Windows.Rect]::new(0, 0, [double]$shape.width, [double]$shape.height)
+            $drawing.DrawRoundedRectangle($brush, $null, $box, [double]$shape.rx, [double]$shape.rx)
+        } else {
+            $drawing.DrawGeometry($brush, $null, [Windows.Media.Geometry]::Parse($shape.d))
+        }
     }
-    $screen = [System.Drawing.Drawing2D.GraphicsPath]::new()
-    $screen.AddArc(19,22,6,6,180,90); $screen.AddArc(39,22,6,6,270,90)
-    $screen.AddArc(39,36,6,6,0,90); $screen.AddArc(19,36,6,6,90,90); $screen.CloseFigure()
-    $g.FillPath($accent,$screen)
-    $bitmap = [System.Drawing.Bitmap]::new($size, $size)
-    $output = [System.Drawing.Graphics]::FromImage($bitmap)
-    $output.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-    $output.DrawImage($large,0,0,$size,$size)
-    $stream = [System.IO.MemoryStream]::new()
-    $bitmap.Save($stream,[System.Drawing.Imaging.ImageFormat]::Png)
-    $images += ,$stream.ToArray()
-    $stream.Dispose(); $output.Dispose(); $bitmap.Dispose(); $g.Dispose(); $large.Dispose()
-    $tile.Dispose(); $screen.Dispose(); $line.Dispose(); $background.Dispose(); $accent.Dispose()
+} finally { $drawing.Close() }
+$sizes = @(16, 20, 24, 32, 40, 48, 64, 128, 256)
+$images = foreach ($size in $sizes) {
+    $visual.Transform = [Windows.Media.ScaleTransform]::new($size / $viewBox[2], $size / $viewBox[3])
+    $bitmap = [Windows.Media.Imaging.RenderTargetBitmap]::new($size, $size, 96, 96, [Windows.Media.PixelFormats]::Pbgra32)
+    $bitmap.Render($visual)
+    $encoder = [Windows.Media.Imaging.PngBitmapEncoder]::new()
+    $encoder.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bitmap))
+    $stream = [IO.MemoryStream]::new()
+    try { $encoder.Save($stream); ,$stream.ToArray() } finally { $stream.Dispose() }
 }
 $writer = [System.IO.BinaryWriter]::new([System.IO.File]::Create((Join-Path $PSScriptRoot 'assets\app.ico')))
 try {
