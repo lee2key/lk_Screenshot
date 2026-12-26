@@ -9,7 +9,7 @@
 enum { SETTINGS=1, EXIT_APP=2 };
 static WCHAR executable[MAX_PATH];
 static NOTIFYICONDATAW icon;
-static UINT taskbarCreated;
+static HANDLE shell;
 static HANDLE worker;
 static BOOL settings, testing;
 
@@ -94,8 +94,38 @@ static void showSettings(void) {
     if (worker) EnumWindows(workerWindow,FALSE);
     else start(testing?L"--settings --test-hotkeys":L"--settings",TRUE);
 }
+// Message-only windows do not receive the TaskbarCreated broadcast. Wait for
+// the shell to exit, then restore the icon without polling while it is alive.
+static void attachTray(void) {
+    HWND desktop=GetShellWindow();
+    DWORD pid=0;
+    if (desktop) GetWindowThreadProcessId(desktop,&pid);
+    if (!pid) return;
+    HANDLE process=OpenProcess(SYNCHRONIZE,FALSE,pid);
+    if (!Shell_NotifyIconW(NIM_ADD,&icon) && !Shell_NotifyIconW(NIM_MODIFY,&icon)) {
+        if (process) CloseHandle(process);
+        return;
+    }
+    shell=process;
+}
+
+static UINT trayMenu(void) {
+    // A popup menu needs a foreground owner only for the life of the menu.
+    HWND owner=CreateWindowExW(WS_EX_TOOLWINDOW,L"STATIC",NULL,WS_POPUP,
+                               0,0,0,0,NULL,NULL,GetModuleHandleW(NULL),NULL);
+    if (!owner) return 0;
+    HMENU menu=CreatePopupMenu();
+    AppendMenuW(menu,MF_STRING,SETTINGS,L"Settings");
+    AppendMenuW(menu,MF_STRING,EXIT_APP,L"Exit");
+    POINT pos;
+    GetCursorPos(&pos);
+    SetForegroundWindow(owner);
+    UINT choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,pos.x,pos.y,0,owner,NULL);
+    DestroyMenu(menu);
+    DestroyWindow(owner);
+    return choice;
+}
 static LRESULT CALLBACK procedure(HWND window,UINT msg,WPARAM w,LPARAM l) {
-    if (msg==taskbarCreated && taskbarCreated) Shell_NotifyIconW(NIM_ADD,&icon);
     switch (msg) {
     case WM_HOTKEY:
         if (w==3) {
@@ -113,15 +143,7 @@ static LRESULT CALLBACK procedure(HWND window,UINT msg,WPARAM w,LPARAM l) {
     case TRAY:
         if (l==WM_LBUTTONDBLCLK) showSettings();
         if (l==WM_RBUTTONUP) {
-            HMENU menu=CreatePopupMenu();
-            AppendMenuW(menu,MF_STRING,SETTINGS,L"Settings");
-            AppendMenuW(menu,MF_STRING,EXIT_APP,L"Exit");
-            POINT pos;
-            GetCursorPos(&pos);
-            SetForegroundWindow(window);
-            UINT selection=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,pos.x,pos.y,0,window,NULL);
-            DestroyMenu(menu);
-            PostMessageW(window,WM_NULL,0,0);
+            UINT selection=trayMenu();
             if (selection==SETTINGS) showSettings();
             if (selection==EXIT_APP) PostMessageW(window,WM_CLOSE,0,0);
         }
@@ -157,20 +179,30 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE prev,PWSTR args,int show) {
     WNDCLASSW cls={.lpfnWndProc=procedure,.hInstance=instance,.lpszClassName=NAME};
     if (!RegisterClassW(&cls)) return 1;
     icon.cbSize=sizeof(icon);
-    icon.hWnd=CreateWindowW(NAME,NAME L" hotkeys",0,0,0,0,0,NULL,NULL,instance,NULL);
+    // Keep the resident host out of desktop enumeration and display broadcasts.
+    icon.hWnd=CreateWindowW(NAME,NAME L" hotkeys",0,0,0,0,0,HWND_MESSAGE,NULL,instance,NULL);
     if (!icon.hWnd) return 1;
     icon.uID=1;
     icon.uCallbackMessage=TRAY;
     icon.uFlags=NIF_ICON|NIF_MESSAGE|NIF_TIP;
     icon.hIcon=LoadImageW(instance,MAKEINTRESOURCEW(1),IMAGE_ICON,GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),0);
     wcscpy_s(icon.szTip,ARRAYSIZE(icon.szTip),NAME);
-    taskbarCreated=RegisterWindowMessageW(L"TaskbarCreated");
-    Shell_NotifyIconW(NIM_ADD,&icon);
+    attachTray();
     restoreKeys(TRUE);
     for (;;) {
-        DWORD result=MsgWaitForMultipleObjects(worker?1:0,&worker,FALSE,INFINITE,QS_ALLINPUT);
+        HANDLE events[2];
+        DWORD count=0;
+        if (worker) events[count++]=worker;
+        if (shell) events[count++]=shell;
+        DWORD result=MsgWaitForMultipleObjectsEx(count,events,shell?INFINITE:2000,
+                                                  QS_ALLINPUT,MWMO_INPUTAVAILABLE);
         if (result==WAIT_FAILED) break;
-        if (worker && result==WAIT_OBJECT_0) {
+        if (result==WAIT_TIMEOUT) attachTray();
+        else if (result<count && events[result]==shell) {
+            CloseHandle(shell);
+            shell=NULL;
+            attachTray();
+        } else if (result<count && events[result]==worker) {
             CloseHandle(worker);
             worker=NULL;
             if (settings) restoreKeys(FALSE);
@@ -183,6 +215,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE prev,PWSTR args,int show) {
         }
     }
 done:
+    if (shell) CloseHandle(shell);
     if (worker) {
         EnumWindows(workerWindow,TRUE);
         CloseHandle(worker);

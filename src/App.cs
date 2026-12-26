@@ -90,6 +90,8 @@ namespace LkScreenshot {
     } catch(Exception e) {MessageBox.Show("Could not open the screenshots folder.\n"+e.Message,Name);}
     return;
    }
+   // Avoid tying an open editor to a particular adapter on hybrid laptops.
+   RenderOptions.ProcessRenderMode=System.Windows.Interop.RenderMode.SoftwareOnly;
    var app=new App(); app.ShutdownMode=ShutdownMode.OnExplicitShutdown;
    app.DispatcherUnhandledException+=delegate(object sender,System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e) {
     var log=System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"lk_Screenshot-error.txt");

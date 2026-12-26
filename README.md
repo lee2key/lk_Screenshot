@@ -1,4 +1,4 @@
-﻿# lk_Screenshot
+# lk_Screenshot
 
 A Windows utility for capturing, annotating, and saving screenshots as PNG files. It runs locally and stays in the system tray.
 
@@ -25,6 +25,10 @@ The installer runs without administrator rights. It adds a Start menu shortcut a
 - With **Text** selected, double-click an empty area to add a caption or double-click an existing one to edit it. Press Enter for a new line. Click an empty area to finish editing, then drag the caption to move it. While typing, Ctrl+C copies selected text and Ctrl+S saves the screenshot.
 - If Windows Snipping Tool or another app uses Print Screen, choose an available shortcut in **Settings**.
 
+## Games and hybrid graphics
+
+Shortcuts stay active regardless of which game is running. The tray uses a message-only window. The editor requests software rendering. No game detection, overlay or injection is used. For games, use borderless windowed mode and Shift + Print Screen. Exclusive fullscreen or protected surfaces may not be captured by Windows desktop capture.
+
 ## Build and test
 
 The native Windows tray process is built with Zig (tested with 0.15.2). Put zig.exe on PATH or pass its path with `-ZigCompiler`. The build script also checks the sibling lk_PieMenu project for Zig. The .NET Framework worker runs briefly to load shortcuts and launches on demand for settings, capture, editing and opening the screenshot folder.
@@ -33,10 +37,10 @@ For a portable build, keep `lk_Screenshot.exe`, `lk_Screenshot.Worker.exe` and `
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\build.ps1
-Start-Process '.\dist\v0.22\lk_Screenshot.exe' -ArgumentList '--self-test test-output' -Wait
+Start-Process '.\dist\v0.22.2\lk_Screenshot.exe' -ArgumentList '--self-test test-output' -Wait
 ```
 
-Add `-Installer` to build the installer. The script looks for the Inno Setup 6 compiler (`ISCC.exe`) on PATH and in the sibling `lk_PieMenu` project. You can also specify its path with `-InnoCompiler`. Build output is written to `dist/v0.22`, and the self-test report is saved to `test-output/result.txt`.
+Add `-Installer` to build the installer. The script looks for the Inno Setup 6 compiler (`ISCC.exe`) on PATH and in the sibling `lk_PieMenu` project. You can also specify its path with `-InnoCompiler`. Build output is written to `dist/v0.22.2`, and the self-test report is saved to `test-output/result.txt`.
 
 To try the editor without capturing the screen, run the executable with `--editor-demo`. This mode saves the result as `demo-result.png`.
 

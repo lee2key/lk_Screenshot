@@ -1,5 +1,5 @@
-﻿param(
-    [string]$OutputDirectory = "$PSScriptRoot\dist\v0.22",
+param(
+    [string]$OutputDirectory = "$PSScriptRoot\dist\v0.22.2",
     [switch]$Installer,
     [string]$ZigCompiler,
     [string]$InnoCompiler

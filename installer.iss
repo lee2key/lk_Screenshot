@@ -1,4 +1,4 @@
-﻿#ifndef AppVersion
+#ifndef AppVersion
   #error AppVersion is required
 #endif
 #ifndef AppExe
@@ -21,7 +21,7 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 CloseApplications=yes
-AppMutex=Local\lkScreenshot.Prototype
+AppMutex=Local\lkScreenshot.Prototype,Local\lkScreenshot.Resume
 SetupIconFile=assets\app.ico
 UninstallDisplayIcon={app}\lk_Screenshot.exe
 
@@ -30,6 +30,9 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
+
+[InstallDelete]
+Type: files; Name: "{app}\lk_Screenshot.Resume.exe"
 
 [Files]
 Source: "{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
