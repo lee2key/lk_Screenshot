@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -9,7 +9,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
-using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
@@ -59,10 +58,9 @@ namespace LkScreenshot {
   internal const string LegacyId="lkScreenshot";
   const string PreviousName="lk Screenshot";
   public const string Name="lk_Screenshot";
-  Forms.NotifyIcon tray; Drawing.Icon trayIcon; HwndSource source; Preferences prefs; Window active; bool busy; Mutex mutex; bool testHotkeys;
+  Preferences prefs; Window active; bool testHotkeys;
   static BitmapSource windowIcon;
   public static BitmapSource WindowIcon {get {if(windowIcon==null){using(var stream=typeof(App).Assembly.GetManifestResourceStream("AppIcon.ico")){var decoder=new IconBitmapDecoder(stream,BitmapCreateOptions.PreservePixelFormat,BitmapCacheOption.OnLoad);windowIcon=decoder.Frames[decoder.Frames.Count-1];windowIcon.Freeze();}}return windowIcon;}}
-  static Drawing.Icon LoadTrayIcon() {using(var stream=typeof(App).Assembly.GetManifestResourceStream("AppIcon.ico"))using(var icon=new Drawing.Icon(stream,Forms.SystemInformation.SmallIconSize))return (Drawing.Icon)icon.Clone();}
   public static Brush Accent { get { return Theme.Brush("accent"); } }
   [STAThread] public static void Main(string[] args) {
    try { RunMain(args); } catch(Exception e) {
@@ -71,59 +69,65 @@ namespace LkScreenshot {
   }
   static void RunMain(string[] args) {
    Native.SetProcessDPIAware();
+   if(args.Length==0)return;
+   if(args[0]=="--keys") {
+    // Fixed-size reply to the tray process. A final flag distinguishes first run.
+    var keys=Preferences.Load().Hotkeys;
+    var reply=new byte[7];
+    for(int i=0;i<3;i++) {
+     reply[2*i]=(byte)KeyInterop.VirtualKeyFromKey(keys[i].Key);
+     reply[2*i+1]=(byte)keys[i].Modifiers;
+    }
+    reply[6]=(byte)(Preferences.Exists?1:0);
+    using(var output=Console.OpenStandardOutput())output.Write(reply,0,reply.Length);
+    return;
+   }
+   if(args[0]=="--folder") {
+    try {
+     var folder=Preferences.FullFolder(Preferences.Load().Folder);
+     Directory.CreateDirectory(folder);
+     System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {FileName=folder,UseShellExecute=true});
+    } catch(Exception e) {MessageBox.Show("Could not open the screenshots folder.\n"+e.Message,Name);}
+    return;
+   }
    var app=new App(); app.ShutdownMode=ShutdownMode.OnExplicitShutdown;
    app.DispatcherUnhandledException+=delegate(object sender,System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e) {
     var log=System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"lk_Screenshot-error.txt");
     try {File.AppendAllText(log,DateTime.Now+"\n"+e.Exception+"\n\n");}catch{}
-    if(app.active is EditorWindow) ((EditorWindow)app.active).CancelGesture();
+    if(!(app.active is EditorWindow)) {
+     MessageBox.Show(e.Exception.Message,Name);
+     e.Handled=true;
+     app.Shutdown(1);
+     return;
+    }
+    ((EditorWindow)app.active).CancelGesture();
     MessageBox.Show("The operation failed. The editor remains open.\n"+e.Exception.Message+"\n\nDetails: "+log,"lk_Screenshot");e.Handled=true;
    };
    app.testHotkeys=Array.IndexOf(args,"--test-hotkeys")>=0;
+   if(args[0]=="--area" || args[0]=="--full") {
+    var time=DateTime.FromFileTime(long.Parse(args[1],System.Globalization.CultureInfo.InvariantCulture));
+    app.Startup+=delegate {app.Capture(args[0]=="--full",time);};
+    app.Run();
+    return;
+   }
    app.Resources=Theme.Load();
-   if(args.Length>0 && args[0]=="--self-test") {
+   if(args[0]=="--settings") {
+    app.ShutdownMode=ShutdownMode.OnLastWindowClose;
+    app.prefs=Preferences.Load();
+    app.Startup+=delegate {app.Settings();};
+    app.Run();
+    return;
+   }
+   if(args[0]=="--self-test") {
     var folder=args.Length>1?args[1]:"test-output";
     try { SelfTest.Run(folder); Environment.ExitCode=0; }
     catch(Exception e) {Environment.ExitCode=1;try {File.WriteAllText(System.IO.Path.Combine(folder,"result.txt"),"FAIL\n"+e);}catch {Console.Error.WriteLine(e);} }
     return;
    }
-   if(args.Length>0 && args[0]=="--editor-demo") {app.Startup+=delegate {var editor=new EditorWindow(SelfTest.Sample(),delegate(BitmapSource b){WritePng(b,System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"demo-result.png"));return true;});app.active=editor;editor.Closed+=delegate {app.Shutdown();};editor.Show();};app.Run();return;}
-   bool first; app.mutex=new Mutex(true,"Local\\"+LegacyId+".Prototype",out first); if(!first) { MessageBox.Show("lk_Screenshot is already running. Open Settings from the system tray."); app.mutex.Dispose(); return; }
-   app.Startup+=delegate { app.Start(); }; app.Exit+=delegate { app.Cleanup(); }; app.Run(); app.mutex.Dispose();
+   if(args[0]=="--editor-demo") {app.Startup+=delegate {var editor=new EditorWindow(SelfTest.Sample(),delegate(BitmapSource b){WritePng(b,System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"demo-result.png"));return true;});app.active=editor;editor.Closed+=delegate {app.Shutdown();};editor.Show();};app.Run();return;}
   }
   public static Button Button(string text, Action action) { var b=new Button {Content=text}; b.Click+=delegate { action(); }; return b; }
   public static TextBlock Label(string text,double size) { return new TextBlock {Text=text,FontSize=size,TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center}; }
-  void Start() {
-   prefs=Preferences.Load();
-   source=new HwndSource(new HwndSourceParameters("lk_Screenshot hotkeys") {Width=0,Height=0,WindowStyle=0}); source.AddHook(Hook);
-   trayIcon=LoadTrayIcon();tray=new Forms.NotifyIcon {Text=Name,Icon=trayIcon,Visible=true};
-   tray.MouseUp+=delegate(object sender,Forms.MouseEventArgs e) {
-    if(e.Button==Forms.MouseButtons.Right)TrayMenu.Show(source.Handle,Settings,Shutdown);
-   };
-   tray.DoubleClick+=delegate {Settings();};
-   RestoreHotkeys();
-   if(!Preferences.Exists) Settings();
-  }
-  List<Hotkey> RegisterHotkeys(Hotkey[] shortcuts) {
-   var unavailable=new List<Hotkey>();
-   var modifiers=ModifierKeys.Control|ModifierKeys.Alt|ModifierKeys.Shift;
-   var testKeys=new[]{Key.D7,Key.D8,Key.D9};
-   for(int i=0;i<shortcuts.Length;i++) {
-    var shortcut=testHotkeys?new Hotkey(testKeys[i],modifiers):shortcuts[i];
-    if(!Native.RegisterHotKey(source.Handle,i+1,(uint)shortcut.Modifiers|0x4000u,(uint)KeyInterop.VirtualKeyFromKey(shortcut.Key)))
-     unavailable.Add(shortcut);
-   }
-   return unavailable;
-  }
-  void UnregisterHotkeys() {
-   for(int i=1;i<=3;i++)Native.UnregisterHotKey(source.Handle,i);
-  }
-  void RestoreHotkeys() {
-   var unavailable=RegisterHotkeys(prefs.Hotkeys);
-   if(unavailable.Count>0)MessageBox.Show("Could not register "+string.Join(", ",unavailable)+". Choose different shortcuts in Settings.","Shortcuts unavailable");
-  }
-  IntPtr Hook(IntPtr h,int msg,IntPtr w,IntPtr l,ref bool handled) { if(msg==0x312) {int id=w.ToInt32();if(id==3){handled=true;OpenFolder();}else if(id==1||id==2){handled=true;Capture(id==2);}} return IntPtr.Zero; }
-  void OpenFolder() {try {var folder=System.IO.Path.GetFullPath(Environment.ExpandEnvironmentVariables(prefs.Folder));Directory.CreateDirectory(folder);System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {FileName=folder,UseShellExecute=true});}catch(Exception e){MessageBox.Show("Could not open the screenshots folder.\n"+e.Message,Name);}}
-  void Cleanup() { if(tray!=null) {tray.Visible=false;tray.Dispose();}if(trayIcon!=null)trayIcon.Dispose(); if(source!=null) {Native.UnregisterHotKey(source.Handle,1);Native.UnregisterHotKey(source.Handle,2);Native.UnregisterHotKey(source.Handle,3);source.Dispose();} }
   public static BitmapSource Grab() {
    var r=Forms.Screen.PrimaryScreen.Bounds;
    using(var b=new Drawing.Bitmap(r.Width,r.Height,Drawing.Imaging.PixelFormat.Format32bppRgb)) {
@@ -142,31 +146,34 @@ namespace LkScreenshot {
     image.Freeze();return image;
    } finally {capture.UnlockBits(data);}
   }
-  void Capture(bool full) {
-   if(busy || active!=null) return; busy=true;
-   var capturedAt=DateTime.Now;
-   // Let a tray menu disappear before sampling the desktop.
-   var timer=new System.Windows.Threading.DispatcherTimer {Interval=TimeSpan.FromMilliseconds(160)};
-   timer.Tick+=delegate {
-    timer.Stop();
-    try {
-     var image=Grab();
-     if(full) Process(image,capturedAt);
-     else {
-      var select=new SelectionWindow(image);
-      select.Closed+=delegate {active=null;busy=false;if(select.Result!=null)Process(select.Result,capturedAt);};
-      select.Show();active=select;
-     }
-    } catch(Exception e) {busy=false;MessageBox.Show(e.Message,"Capture failed");}
-   };timer.Start();
+  void Capture(bool full,DateTime capturedAt) {
+   try {
+    // Include process startup in the delay for dismissing the tray menu.
+    int remaining=160-(int)(DateTime.Now-capturedAt).TotalMilliseconds;
+    if(remaining>0 && remaining<=160)Thread.Sleep(remaining);
+    var image=Grab();
+    prefs=Preferences.Load();
+    if(full) Process(image,capturedAt);
+    else {
+     Resources=Theme.Load();
+     var select=new SelectionWindow(image);
+     select.Closed+=delegate {
+      if(select.Result==null)Shutdown();
+      else Process(select.Result,capturedAt);
+     };
+     select.Show();
+    }
+   } catch(Exception e) {MessageBox.Show(e.Message,"Capture failed");Shutdown();}
   }
   void Process(BitmapSource image,DateTime capturedAt) {
-   busy=true;
    try {
-    if(!prefs.Editor && SaveImage(image,capturedAt))return;
-    var editor=new EditorWindow(image,edited=>SaveImage(edited,capturedAt));editor.Closed+=delegate {active=null;busy=false;};
-    editor.Show();active=editor;
-   } finally {busy=active!=null;}
+    if(!prefs.Editor && SaveImage(image,capturedAt)) {Shutdown();return;}
+    if(Resources.Count==0)Resources=Theme.Load();
+    var editor=new EditorWindow(image,edited=>SaveImage(edited,capturedAt));
+    active=editor;
+    editor.Closed+=delegate {Shutdown();};
+    editor.Show();
+   } catch(Exception e) {MessageBox.Show(e.Message,"Capture failed");Shutdown();}
   }
   bool SaveImage(BitmapSource image,DateTime capturedAt) {
    string path=null;
@@ -210,31 +217,39 @@ namespace LkScreenshot {
   public static void WritePng(BitmapSource image,string path,bool overwrite=true) {
    var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(image));WriteFile(path,png.Save,overwrite);
   }
+  static List<Hotkey> RegisterHotkeys(IntPtr handle,bool testHotkeys,Hotkey[] shortcuts) {
+   var unavailable=new List<Hotkey>();
+   var modifiers=ModifierKeys.Control|ModifierKeys.Alt|ModifierKeys.Shift;
+   var testKeys=new[]{Key.D7,Key.D8,Key.D9};
+   for(int i=0;i<shortcuts.Length;i++) {
+    var shortcut=testHotkeys?new Hotkey(testKeys[i],modifiers):shortcuts[i];
+    if(!Native.RegisterHotKey(handle,i+1,(uint)shortcut.Modifiers|0x4000u,(uint)KeyInterop.VirtualKeyFromKey(shortcut.Key)))
+     unavailable.Add(shortcut);
+   }
+   return unavailable;
+  }
+  static void UnregisterHotkeys(IntPtr handle) {
+   for(int i=1;i<=3;i++)Native.UnregisterHotKey(handle,i);
+  }
   void Settings() {
-   if(active!=null) {active.Activate();return;}
-   if(busy)return;
    bool initialAuto=!Preferences.Exists||AutostartEnabled();
-   bool saved=false;
    var w=new SettingsWindow(prefs,initialAuto,delegate(string folder,bool editor,bool auto,Hotkey[] shortcuts) {
     var target=Preferences.FullFolder(folder);
     if(new HashSet<Hotkey>(shortcuts).Count!=shortcuts.Length)throw new ArgumentException("Assign a different shortcut to each action.");
     try {
-     var unavailable=RegisterHotkeys(shortcuts);
+     var unavailable=RegisterHotkeys(IntPtr.Zero,testHotkeys,shortcuts);
      if(unavailable.Count>0)throw new InvalidOperationException("Shortcut unavailable: "+string.Join(", ",unavailable)+".");
      Directory.CreateDirectory(target);
      bool previousAuto=AutostartEnabled();
      if(auto||previousAuto)SetAutostart(auto);
      var updated=new Preferences {Folder=target,Editor=editor,Hotkeys=shortcuts};
      try {updated.Save();}catch {if(auto!=previousAuto)SetAutostart(previousAuto);throw;}
-     prefs=updated;saved=true;
-    } catch {UnregisterHotkeys();throw;}
+    } finally {UnregisterHotkeys(IntPtr.Zero);}
    });
-   UnregisterHotkeys();
-   w.Closed+=delegate {active=null;if(!saved)RestoreHotkeys();};
-   try {w.Show();active=w;}catch {RestoreHotkeys();throw;}
+   w.Show();
   }
   static bool AutostartEnabled() {try {using(var key=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run")) return key!=null && (key.GetValue(Name)!=null || key.GetValue(PreviousName)!=null || key.GetValue(LegacyId)!=null);}catch(System.Security.SecurityException){return false;}catch(UnauthorizedAccessException){return false;}}
-  static void SetAutostart(bool enabled) {using(var key=Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run")) {if(enabled) key.SetValue(Name,"\""+System.Reflection.Assembly.GetExecutingAssembly().Location+"\"");else key.DeleteValue(Name,false);key.DeleteValue(PreviousName,false);key.DeleteValue(LegacyId,false);}}
+  static void SetAutostart(bool enabled) {using(var key=Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run")) {if(enabled) key.SetValue(Name,"\""+System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,Name+".exe")+"\"");else key.DeleteValue(Name,false);key.DeleteValue(PreviousName,false);key.DeleteValue(LegacyId,false);}}
  }
  public class SelectionWindow : Window {
   readonly Canvas overlay=new Canvas(); Point start; bool dragging; Rectangle selection; public BitmapSource Result;

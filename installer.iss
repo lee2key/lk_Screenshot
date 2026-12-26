@@ -34,6 +34,9 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 [Files]
 Source: "{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
 
+Source: "{#Worker}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Worker}.config"; DestDir: "{app}"; Flags: ignoreversion
+
 [Icons]
 Name: "{group}\lk_Screenshot"; Filename: "{app}\lk_Screenshot.exe"; WorkingDir: "{app}"
 Name: "{autodesktop}\lk_Screenshot"; Filename: "{app}\lk_Screenshot.exe"; WorkingDir: "{app}"; Tasks: desktopicon

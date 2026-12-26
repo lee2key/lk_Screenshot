@@ -27,12 +27,16 @@ The installer runs without administrator rights. It adds a Start menu shortcut a
 
 ## Build and test
 
+The native Windows tray process is built with Zig (tested with 0.15.2). Put zig.exe on PATH or pass its path with `-ZigCompiler`. The build script also checks the sibling lk_PieMenu project for Zig. The .NET Framework worker runs briefly to load shortcuts and launches on demand for settings, capture, editing and opening the screenshot folder.
+
+For a portable build, keep `lk_Screenshot.exe`, `lk_Screenshot.Worker.exe` and `lk_Screenshot.Worker.exe.config` together. Launch `lk_Screenshot.exe`.
+
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\build.ps1
-& '.\dist\v0.21\lk_Screenshot.exe' --self-test test-output
+Start-Process '.\dist\v0.22\lk_Screenshot.exe' -ArgumentList '--self-test test-output' -Wait
 ```
 
-Add `-Installer` to build the installer. The script looks for the Inno Setup 6 compiler (`ISCC.exe`) on PATH and in the sibling `lk_PieMenu` project. You can also specify its path with `-InnoCompiler`. Build output is written to `dist/v0.21`, and the self-test report is saved to `test-output/result.txt`.
+Add `-Installer` to build the installer. The script looks for the Inno Setup 6 compiler (`ISCC.exe`) on PATH and in the sibling `lk_PieMenu` project. You can also specify its path with `-InnoCompiler`. Build output is written to `dist/v0.22`, and the self-test report is saved to `test-output/result.txt`.
 
 To try the editor without capturing the screen, run the executable with `--editor-demo`. This mode saves the result as `demo-result.png`.
 
